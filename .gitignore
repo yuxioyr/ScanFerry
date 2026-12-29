@@ -1,5 +1,9 @@
 .local/
 build/
+windows/bin/
+windows/obj/
+windows/tests/bin/
+windows/tests/obj/
 output/
 *.password
 *.jks
