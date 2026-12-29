@@ -2,13 +2,13 @@
 
 **让安卓手机和平板直接连接局域网扫描仪。** 把一叠纸放进自动进纸器，扫描后逐页预览，再保存为一份 PDF 或一组 JPG。无需电脑中转、厂商桌面驱动或云端账号。
 
-[下载 Android APK](https://github.com/yuxioyr/ScanFerry/releases/download/v1.1.0/ScanFerry-1.1.0.apk) · [发布记录](https://github.com/yuxioyr/ScanFerry/releases) · [反馈设备兼容性](https://github.com/yuxioyr/ScanFerry/issues)
+[下载已发布的 Android APK](https://github.com/yuxioyr/ScanFerry/releases/latest) · [发布记录](https://github.com/yuxioyr/ScanFerry/releases) · [反馈设备兼容性](https://github.com/yuxioyr/ScanFerry/issues)
 
-ScanFerry is a small Android 8+ client for network scanners with eSCL / AirScan document feeders. Discover a scanner over mDNS or enter its local IPv4 address. Preview duplex scans, export JPEG or PDF locally and print through Android. The interface is currently in Simplified Chinese.
+ScanFerry is a lightweight Android 8+ client for eSCL / AirScan flatbeds and document feeders. Discover a scanner over mDNS or enter its local IPv4 address. Scan in color, grayscale or black and white, optionally deskew and trim margins, organize pages, export JPEG or PDF locally and print through Android. Use Printer to query IPP status and supplies. Choose English, Simplified Chinese or the system default in the header.
 
 ## 三步开始
 
-1. **连接设备**。手机和扫描仪接入同一可信局域网，在「选择设备」里点选扫描仪并检测连接。列表为空时，试试手动输入扫描仪 IPv4 地址或 `IP:端口`。应用会记住上次连接成功的设备。
+1. **连接设备**。手机和扫描仪接入同一可信局域网，在「选择设备」里点选扫描仪并检测连接。列表为空时，试试手动输入扫描仪 IPv4 地址或 `IP:端口`。应用按地址保存每台扫描仪的设置。「已保存」表示历史记录，切换前仍会检测连接。
 2. **放纸扫描**。先用一张标明正反面的纸试扫，按宽度居中放入进纸器。默认 A4 双面、300 dpi、彩色。支持 A3、A4、单面、双面、200 和 300 dpi。A4 默认旋转背面 180°，A3 默认不旋转。可在「扫描设置」修改。
 3. **检查与保存**。点缩略图放大，双指缩放，拖动检查细节。扫描或导入会追加到现有列表。点「清空」前请先导出需要保留的页面。
 
@@ -19,12 +19,31 @@ ScanFerry is a small Android 8+ client for network scanners with eSCL / AirScan 
 | 打印 | 调用安卓系统打印服务，选择目标打印机、份数和页码。打印机与扫描仪可以不同 |
 | 导入文件 | 选择图片或多页 PDF。导入的 PDF 会转成图片，导出后不保留可搜索文字 |
 
+## 玻璃平台、图像处理与打印机（1.3.0）
+
+- **玻璃平台**。点「扫描设置」选择「玻璃平台」，把原稿朝下对齐玻璃板定位角，选择 A4 或 A3。每次扫描一页，换页后再点扫描即可追加。玻璃平台补扫只替换选中的一面，同一张纸的另一面会保留。插入时新增一页。
+- **颜色模式**。可选彩色、灰度和黑白。优先请求设备支持的模式。灰度或黑白不可用时，应用可从灰度或彩色 JPEG 在手机端转换。黑白用亮度阈值分离纸面与笔迹，文件仍保存为 JPEG。如需保留浅色笔迹，建议用灰度或彩色。
+- **自动纠偏和裁切**。两个开关可独立使用，默认关闭。纠偏根据文字行估计约 ±6° 内的倾斜，线索不足时不旋转。裁切会去掉内容周边的空白并留边，空白页仍保留。处理仅用于新扫描及补扫，不会更改已导入的文件。需保持原卷比例的答题卡建议关闭裁切。处理后的页面会重新编码。
+- **语言**。点顶部「EN」或「中文」，可切换简体中文、英语或跟随系统。系统打印界面、文件选择器和设备返回的自定义消息可能使用其他语言。
+- **打印机**。点顶部「打印机」，输入局域网 IPv4 地址，或点「使用扫描仪 IP」，再点「查询」。默认使用 `631/ipp/print`，支持 `IP:端口/路径`。上次成功查询的地址会保存在本机。查询仅发送 IPP Get-Printer-Attributes，显示设备状态、队列、告警及设备提供的墨水和碳粉等余量。点「刷新」重新读取。未上报的余量显示为未知。打印仍由安卓系统打印服务完成。
+
+## 整理和补扫（1.2.0）
+
+点「整理」，选中一页，再点一次可放大。双面扫描的正反两页算一张，单面扫描和导入文件的每一页各算一张。点「定位」输入张号可以直接跳转。
+
+- **旋转**。选向左、向右或 180°。默认调整当前面，可勾选同时旋转正反面。旋转会重新编码该页 JPEG。
+- **移动**。长按缩略图拖到目标位置，或点「移动」输入移动后的张号。双面件整张移动。
+- **补扫**。例如第 23 张双面试卷歪了，点「定位」输入 23，进纸器只放这张试卷。点「补扫」选择「原位替换」，按原张的单双面和当前纸张、分辨率、背面方向扫描。核对新图后点「确认替换」。如果整张漏扫，可改选插入到当前张之前或之后，使用当前扫描设置。少扫、多扫、取消或保存失败时保留原件。
+- **删除**。可选择仅删当前面或删除整张。单独保留的一面按单张处理。确认删除和替换均无法撤销。
+
+点「完成」回到导出栏。JPG、PDF 和打印使用整理后的页序。升级保留旧版应用内页面，建议先导出重要文件，再使用同签名 APK 覆盖安装。
+
 ## 兼容性和隐私
 
-- Android 8.0+，使用标准 HTTP eSCL 路径 `/eSCL`、彩色 JPEG 和自动进纸器。通过 `_uscan._tcp` 自动发现。当前不支持仅有平板玻璃、仅 HTTPS、需认证的扫描仪，或 USB、WIA、TWAIN 设备。
+- Android 8.0+，使用 HTTP eSCL 路径 `/eSCL`、JPEG 和自动进纸器或玻璃平台。通过 `_uscan._tcp` 自动发现。扫描与状态查询限可信局域网，不支持仅 HTTPS、需认证的设备、USB、WIA 或 TWAIN。
 - 采用未加密的局域网 HTTP 扫描，限可信网络。请勿把设备端口暴露到互联网。没有后台上传、统计或登录服务。导出位置由系统文件选择器决定，如果选择网盘，文件将交给对应服务。
 - 扫描过程中请保持前台运行。单批上限 500 页或 500 MB，内存较小的手机建议分批打印。页面存放于应用私有目录，清空或卸载会移除应用内副本。
-- 在理光 MP C3504ex 上完成了只读能力查询。扫描会话、双面顺序、取消和导出使用模拟数据验证。实体进纸、打印及各手机厂商的文件选择器仍需实机验证。反馈时请附机型、Android 版本、扫描设置和报错，勿提交原稿、序列号或内网信息。
+- 1.1.0 已收到 Android 真机扫描及打印成功的反馈。理光 MP C3504ex 已通过电脑端 Java 客户端完成只读能力、IPP 状态与四色碳粉查询。1.2.0 和 1.3.0 的扫描流程、补扫和图像处理使用模拟设备及样张测试，仍需安卓真机复核。反馈时请附机型、Android 版本、扫描设置和报错，勿提交原稿、序列号或内网信息。
 
 ## 从源码构建
 
@@ -42,7 +61,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -Sdk $env:AN
 
 ```powershell
 $src = 'src/io/github/yuxioyr/scanferry'
-javac -encoding UTF-8 -d build/tests "$src/Escl.java" "$src/ScanExport.java" tests/EsclChecks.java tests/ExportChecks.java
+javac -encoding UTF-8 -d build/tests "$src/Escl.java" "$src/ScanExport.java" "$src/Batch.java" "$src/Rescan.java" "$src/Lang.java" "$src/PageFilter.java" "$src/PrinterStatus.java" "$src/ScanOptions.java" tests/EsclChecks.java tests/ExportChecks.java tests/BatchChecks.java tests/FeatureChecks.java tests/PrinterCheck.java
+java "-Djava.io.tmpdir=$PWD\build" "-Djdk.net.unixdomain.tmpdir=$PWD\build" "-Djava.net.preferIPv4Stack=true" -cp build/tests io.github.yuxioyr.scanferry.FeatureChecks
+java "-Djava.io.tmpdir=$PWD\build" "-Djdk.net.unixdomain.tmpdir=$PWD\build" "-Djava.net.preferIPv4Stack=true" -cp build/tests io.github.yuxioyr.scanferry.BatchChecks
 java "-Djdk.net.unixdomain.tmpdir=$PWD\build" "-Djava.net.preferIPv4Stack=true" -cp build/tests io.github.yuxioyr.scanferry.EsclChecks
 java -cp build/tests io.github.yuxioyr.scanferry.ExportChecks build/export-test
 ```

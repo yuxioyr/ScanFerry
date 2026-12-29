@@ -1,4 +1,5 @@
 package io.github.yuxioyr.scanferry;
+import static io.github.yuxioyr.scanferry.Lang.tr;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -30,13 +31,13 @@ final class ScanExport {
                 written+=n;
             }
         }
-        if(written==0 || written!=page.length()) throw new IOException("页面读取不完整");
+        if(written==0 || written!=page.length()) throw new IOException(tr("页面读取不完整","Incomplete page data"));
         return written;
     }
 
     private static int[] dimensions(File page) throws IOException {
         try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(page)))) {
-            if(in.readUnsignedShort()!=0xffd8) throw new IOException("页面不是 JPEG 图片");
+            if(in.readUnsignedShort()!=0xffd8) throw new IOException(tr("页面不是 JPEG 图片","Expected a JPEG page"));
             for(;;) {
                 if(in.readUnsignedByte()!=255) break;
                 int marker;
@@ -52,7 +53,7 @@ final class ScanExport {
                 if(in.skipBytes(size)!=size) break;
             }
         }
-        throw new IOException("无法读取页面尺寸");
+        throw new IOException(tr("无法读取页面尺寸","Cannot read page dimensions"));
     }
 
     private void write(String text) throws IOException {
@@ -88,7 +89,7 @@ final class ScanExport {
     }
 
     static void pdf(File[] pages,OutputStream dest,boolean a3,IntConsumer progress) throws IOException {
-        if(pages.length==0) throw new IOException("没有可保存的页面");
+        if(pages.length==0) throw new IOException(tr("没有可保存的页面","No pages to save"));
         ScanExport pdf=new ScanExport(dest,pages.length);
         pdf.write("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
         pdf.obj(1,"/Type /Catalog /Pages 2 0 R");

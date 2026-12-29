@@ -1,4 +1,5 @@
 package io.github.yuxioyr.scanferry;
+import static io.github.yuxioyr.scanferry.Lang.tr;
 
 import android.content.*;
 import android.graphics.*;
@@ -14,50 +15,55 @@ import java.util.*;
 final class Pages {
     private final File dir;
     private final ContentResolver resolver;
-    private int count;
-    private long bytes;
-    final ArrayList<File> items = new ArrayList<>();
+    // Writes run on the worker. The activity displays the last published snapshot.
+    private Batch current;
 
-    Pages(Context context) {
+    Pages(Context context) throws IOException {
         resolver=context.getContentResolver();
         dir=new File(context.getFilesDir(),"pages");
-        dir.mkdirs();
-        File[] files=dir.listFiles();
-        if(files==null) return;
-        Arrays.sort(files);
-        for(File file:files) {
-            if(file.getName().endsWith(".jpg")) { items.add(file); bytes+=file.length(); count++; }
+        current=Batch.load(dir);
+    }
+
+    Batch snapshot(){ return current; }
+    Batch clear() throws IOException {return current=current.clear();}
+    Batch move(int from,int to) throws IOException {return current=current.move(from,to);}
+    Batch remove(int page,boolean whole) throws IOException {return current=current.remove(page,whole);}
+    Batch confirm(Rescan scan) throws IOException {return current=scan.confirm(current);}
+
+    Batch rotate(int page,boolean whole,int degrees) throws IOException {
+        int sheet=current.sheet(page);
+        List<File> replacement=new ArrayList<>(current.sheets.get(sheet));
+        List<File> staged=new ArrayList<>();
+        try {
+            for(int i=0;i<replacement.size();i++) {
+                if(!whole && current.first(sheet)+i!=page) continue;
+                File src=replacement.get(i);
+                File dest=encode(rotated(decode(src,5100),degrees),Batch.side(src));
+                staged.add(dest);
+                replacement.set(i,dest);
+            }
+            current=current.replace(sheet,replacement);
+            staged.clear();
+            return current;
+        } finally {
+            for(File f:staged) f.delete();
         }
     }
 
-    String label(int i) {
-        String suffix=items.get(i).getName();
-        return "第 "+(i+1)+" 页"+(suffix.endsWith("A.jpg") ? " · 正面" : suffix.endsWith("B.jpg") ? " · 背面" : "");
-    }
-
-    void clear() throws IOException {
-        for(int i=items.size()-1;i>=0;i--) {
-            File file=items.get(i);
-            long size=file.length();
-            if(!file.delete() && file.exists()) throw new IOException("部分文件未能删除");
-            items.remove(i);
-            count--; bytes-=size;
-        }
-    }
-
-    interface Added { void publish(File page); }
+    interface Added { void publish(Batch batch); }
 
     static Bitmap decode(File file,int limit) throws IOException {
         BitmapFactory.Options opt=new BitmapFactory.Options();
         opt.inJustDecodeBounds=true;
         BitmapFactory.decodeFile(file.getPath(),opt);
         int side=Math.max(opt.outWidth,opt.outHeight);
-        if(opt.outWidth<=0 || opt.outHeight<=0) throw new IOException("图片损坏或格式不受支持");
+        if(opt.outWidth<=0 || opt.outHeight<=0) throw new IOException(tr("图片损坏或格式不受支持","Invalid or unsupported image"));
         opt.inJustDecodeBounds=false;
+        opt.inMutable=true;
         opt.inSampleSize=1;
         while(side/opt.inSampleSize>limit) opt.inSampleSize*=2;
         Bitmap image=BitmapFactory.decodeFile(file.getPath(),opt);
-        if(image==null) throw new IOException("图片读取失败");
+        if(image==null) throw new IOException(tr("图片读取失败","Image read failed"));
         return image;
     }
 
@@ -69,47 +75,85 @@ final class Pages {
         return out;
     }
 
-    void addScan(File source,int number,boolean duplex,boolean flip,Added added) throws IOException {
-        boolean back=duplex && number%2==0;
-        String suffix=duplex ? (back ? "B" : "A") : "";
-        if(back && flip) {
-            Bitmap image=rotated(decode(source,5100),180);
-            save(image,suffix,added);
-        } else {
-            // Verify a downsample before retaining the original JPEG.
+    File prepareScan(File source,String suffix,boolean flip,ScanOptions settings) throws IOException {
+        boolean color=settings.tone==ScanOptions.Tone.COLOR;
+        if(!settings.deskew && !settings.crop && color && !flip){
             decode(source,500).recycle();
-            commit(source,suffix,added);
+            return current.stage(source,suffix);
         }
+        Bitmap image=decode(source,5100);
+        try {
+            int width=image.getWidth(),height=image.getHeight();
+            double ratio=Math.min(1,1100.0/Math.max(width,height));
+            int w=Math.max(1,(int)Math.round(width*ratio)),h=Math.max(1,(int)Math.round(height*ratio));
+            int[] pixels=new int[w*h];
+            Bitmap small=Bitmap.createScaledBitmap(image,w,h,true);
+            small.getPixels(pixels,0,w,0,0,w,h);
+            if(small!=image) small.recycle();
+            for(int i=0;i<pixels.length;i++) pixels[i]=PageFilter.gray(pixels[i]);
+            PageFilter.Plan plan=PageFilter.analyse(pixels,w,h,settings.deskew,settings.crop);
+            boolean crop=plan.left!=-(w+1)/2 || plan.top!=-(h+1)/2 ||
+                plan.right!=(w+1)/2 || plan.bottom!=(h+1)/2;
+            if(plan.degrees!=0 || crop){
+                int outWidth=(int)Math.ceil((plan.right-plan.left)/ratio);
+                int outHeight=(int)Math.ceil((plan.bottom-plan.top)/ratio);
+                Bitmap result=Bitmap.createBitmap(outWidth,outHeight,Bitmap.Config.ARGB_8888);
+                Canvas canvas=new Canvas(result);
+                canvas.drawColor(Color.WHITE);
+                if(flip) canvas.rotate(180,outWidth*.5f,outHeight*.5f);
+                canvas.translate((float)(-plan.left/ratio),(float)(-plan.top/ratio));
+                canvas.rotate((float)plan.degrees);
+                canvas.drawBitmap(image,-width*.5f,-height*.5f,new Paint(Paint.FILTER_BITMAP_FLAG));
+                image.recycle();image=result;
+            } else if(flip) image=rotated(image,180);
+            else if(color) return current.stage(source,suffix);
+            if(!color){
+                int cut=PageFilter.threshold(pixels);
+                if(!image.isMutable()){
+                    Bitmap copy=image.copy(Bitmap.Config.ARGB_8888,true);
+                    image.recycle();image=copy;
+                }
+                int[] row=new int[image.getWidth()];
+                for(int y=0;y<image.getHeight();y++){
+                    image.getPixels(row,0,row.length,0,y,row.length,1);
+                    PageFilter.convert(row,settings.tone,cut);
+                    image.setPixels(row,0,row.length,0,y,row.length,1);
+                }
+            }
+            return encode(image,suffix);
+        } finally {if(image!=null && !image.isRecycled()) image.recycle();}
     }
 
-    private void commit(File file,String suffix,Added added) throws IOException {
-        if(count>=Escl.MAX_PAGES || bytes+file.length()>Escl.MAX_BYTES)
-            throw new IOException("已达 500 页或 500 MB，请先导出并清空");
-        File target=new File(dir,String.format(Locale.ROOT,"%05d%s.jpg",count+1,suffix));
-        if(target.exists() || !file.renameTo(target)) throw new IOException("保存失败，请检查可用空间");
-        count++;
-        bytes+=target.length();
-        added.publish(target);
+    void addScan(File source,int number,ScanOptions settings,boolean flip,Added added) throws IOException {
+        boolean back=settings.duplex && number%2==0;
+        String suffix=settings.duplex ? (back ? "B" : "A") : "";
+        append(prepareScan(source,suffix,back && flip,settings),added);
     }
 
-    private void save(Bitmap bmp,String suffix,Added added) throws IOException {
+    private void append(File file,Added added) throws IOException {
+        try {current=current.append(file);}
+        catch(IOException e){file.delete();throw e;}
+        added.publish(current);
+    }
+
+    private File encode(Bitmap bmp,String suffix) throws IOException {
         File temp=new File(dir,"writing.tmp");
         try {
             try(OutputStream out=new FileOutputStream(temp)) {
-                if(!bmp.compress(Bitmap.CompressFormat.JPEG,94,out)) throw new IOException("图片编码失败");
+                if(!bmp.compress(Bitmap.CompressFormat.JPEG,94,out)) throw new IOException(tr("图片编码失败","Image encoding failed"));
             }
-            commit(temp,suffix,added);
+            return current.stage(temp,suffix);
         } finally { temp.delete(); bmp.recycle(); }
     }
 
     void importFile(Uri uri, File temp, Added added) throws Exception {
         try {
             try(InputStream in=resolver.openInputStream(uri); OutputStream out=new FileOutputStream(temp)) {
-                if(in==null) throw new IOException("无法打开文件");
+                if(in==null) throw new IOException(tr("无法打开文件","Cannot open file"));
                 byte[] buffer=new byte[65536];
                 int n; long size=0;
                 while((n=in.read(buffer))!=-1) {
-                    if((size+=n)>Escl.MAX_BYTES) throw new IOException("文件超过 500 MB");
+                    if((size+=n)>Escl.MAX_BYTES) throw new IOException(tr("文件超过 500 MB","File exceeds 500 MB"));
                     out.write(buffer,0,n);
                 }
             }
@@ -127,7 +171,7 @@ final class Pages {
                                 Math.max(1,Math.round(page.getHeight()*ratio)),Bitmap.Config.ARGB_8888);
                             img.eraseColor(Color.WHITE);
                             page.render(img,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
-                            save(img,"",added);
+                            append(encode(img,""),added);
                         }
                     }
                 }
@@ -144,7 +188,7 @@ final class Pages {
                     new Canvas(white).drawBitmap(image,0,0,null);
                     image.recycle(); image=white;
                 }
-                save(image,"",added);
+                append(encode(image,""),added);
             }
         } finally { temp.delete(); }
     }
@@ -166,7 +210,7 @@ final class Pages {
                                        LayoutResultCallback callback,Bundle extras) {
             if(cancel.isCanceled()) { callback.onLayoutCancelled(); return; }
             attributes=attrs;
-            PrintDocumentInfo info=new PrintDocumentInfo.Builder("纸渡扫描件.pdf")
+            PrintDocumentInfo info=new PrintDocumentInfo.Builder(tr("纸渡扫描件.pdf","ScanFerry.pdf"))
                 .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(files.length).build();
             callback.onLayoutFinished(info,!attrs.equals(old));
         }
@@ -204,7 +248,7 @@ final class Pages {
                     } finally { pdf.close(); }
                 } catch(Exception | OutOfMemoryError e) {
                     main.post(() -> { if(cancel.isCanceled()) callback.onWriteCancelled();
-                        else callback.onWriteFailed("打印生成失败，请减少页数后重试"); });
+                        else callback.onWriteFailed(tr("打印生成失败，请减少页数后重试","Print failed. Try fewer pages")); });
                     return;
                 }
                 main.post(() -> { if(cancel.isCanceled()) callback.onWriteCancelled();

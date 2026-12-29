@@ -16,7 +16,7 @@ function Invoke-BuildTool([string]$program, [string[]]$options) {
     & $program @options
     if ($LASTEXITCODE) { throw "$program failed ($LASTEXITCODE)" }
 }
-$out = Join-Path $root "output\ScanFerry-1.1.0.apk"
+$out = Join-Path $root "output\ScanFerry-1.3.0.apk"
 $build = Join-Path $PSScriptRoot "build\$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force -Path "$build\classes","$build\gen","$build\dex",(Split-Path $out) | Out-Null
 $aapt = Join-Path $tools "aapt2.exe"
